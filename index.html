@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReviewQR</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="card center">
+    <h1>⭐ ReviewQR</h1>
+    <p class="muted">Apne restaurant ke Google reviews badhayein</p>
+  </div>
+  <div class="card">
+    <h2 id="title">Login</h2>
+    <label>Email</label>
+    <input id="email" type="email" autocomplete="email">
+    <label>Password</label>
+    <input id="pass" type="password" placeholder="Kam se kam 6 akshar">
+    <button class="btn" id="go">Login</button>
+    <button class="btn alt" id="swap">Naya account banayein</button>
+    <div id="msg"></div>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script>
+<script>
+const C = window.CONFIG;
+const sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
+let signup = false;
+const $ = id => document.getElementById(id);
+function say(t, ok) {
+  $("msg").innerHTML = "";
+  const d = document.createElement("div");
+  d.className = "msg " + (ok ? "ok" : "err");
+  d.textContent = t;
+  $("msg").appendChild(d);
+}
+async function route() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return;
+  const { data } = await sb.from("restaurants").select("id").eq("owner_id", session.user.id).maybeSingle();
+  location.href = data ? "owner/dashboard.html" : "owner/setup.html";
+}
+$("swap").onclick = () => {
+  signup = !signup;
+  $("title").textContent = signup ? "Sign up" : "Login";
+  $("go").textContent = signup ? "Account banayein" : "Login";
+  $("swap").textContent = signup ? "Pehle se account hai? Login" : "Naya account banayein";
+  $("msg").innerHTML = "";
+};
+$("go").onclick = async () => {
+  const email = $("email").value.trim(), password = $("pass").value;
+  if (!email || password.length < 6) return say("Email aur 6+ akshar ka password daalein.");
+  $("go").disabled = true;
+  const r = signup
+    ? await sb.auth.signUp({ email, password })
+    : await sb.auth.signInWithPassword({ email, password });
+  $("go").disabled = false;
+  if (r.error) return say(r.error.message);
+  if (!r.data.session) return say("Ab login karein.", true);
+  route();
+};
+route();
+</script>
+</body>
+</html>
