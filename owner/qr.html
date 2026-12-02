@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QR Code</title>
+<link rel="stylesheet" href="../css/style.css">
+<style>
+  .qrbox { display:flex; justify-content:center; padding:12px; background:#fff; border-radius:12px; }
+  .tcard { text-align:center; padding:24px; border:2px dashed #e85a0c; border-radius:16px; background:#fff; }
+  .tcard h2 { margin:0 0 6px; }
+  @media print {
+    body * { visibility:hidden; }
+    #tcard, #tcard * { visibility:visible; }
+    #tcard { position:absolute; left:0; top:0; width:100%; border:none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><p class="center muted">Loading...</p></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="../js/config.js"></script>
+<script>
+const C = window.CONFIG;
+const sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
+const app = document.getElementById("app");
+function el(t, c, x) {
+  const e = document.createElement(t);
+  if (c) e.className = c;
+  if (x !== undefined) e.textContent = x;
+  return e;
+}
+
+async function init() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { location.href = "../index.html"; return; }
+  const { data: R } = await sb.from("restaurants").select("*").eq("owner_id", session.user.id).maybeSingle();
+  if (!R) { location.href = "setup.html"; return; }
+
+  const link = new URL("../r/?id=" + R.slug, location.href).href;
+  app.innerHTML = "";
+
+  const back = el("a", "btn alt", "← Dashboard");
+  back.href = "dashboard.html";
+  app.appendChild(back);
+
+  const card = el("div", "card tcard");
+  card.id = "tcard";
+  card.appendChild(el("h2", "", R.name));
+  card.appendChild(el("p", "muted", "Scan karke Google par review dein"));
+  const box = el("div", "qrbox");
+  const qrDiv = el("div");
+  box.appendChild(qrDiv);
+  card.appendChild(box);
+  card.appendChild(el("p", "muted", "Aapka feedback hamare liye keemti hai"));
+  app.appendChild(card);
+
+  new QRCode(qrDiv, { text: link, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
+
+  const act = el("div", "card");
+  const pr = el("button", "btn", "Table card print karein");
+  pr.onclick = () => window.print();
+  act.appendChild(pr);
+
+  const dl = el("button", "btn alt", "QR image download karein");
+  dl.onclick = () => {
+    const c = qrDiv.querySelector("canvas");
+    const img = qrDiv.querySelector("img");
+    const url = c ? c.toDataURL("image/png") : img.src;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = R.slug + "-qr.png";
+    a.click();
+  };
+  act.appendChild(dl);
+
+  act.appendChild(el("p", "muted", "Link: " + link));
+  app.appendChild(act);
+}
+init();
+</script>
+</body>
+</html>
