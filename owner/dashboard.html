@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="wrap" id="app"><p class="center muted">Loading...</p></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../js/config.js"></script>
+<script>
+const C = window.CONFIG;
+const sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
+const app = document.getElementById("app");
+function el(t, c, x) {
+  const e = document.createElement(t);
+  if (c) e.className = c;
+  if (x !== undefined) e.textContent = x;
+  return e;
+}
+function fmt(d) {
+  return new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+async function cnt(q) {
+  const { count } = await q;
+  return count || 0;
+}
+
+async function init() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { location.href = "../index.html"; return; }
+  const { data: R } = await sb.from("restaurants").select("*").eq("owner_id", session.user.id).maybeSingle();
+  if (!R) { location.href = "setup.html"; return; }
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const [total, todayN, rr, adm] = await Promise.all([
+    cnt(sb.from("scans").select("id", { count: "exact", head: true }).eq("restaurant_id", R.id)),
+    cnt(sb.from("scans").select("id", { count: "exact", head: true }).eq("restaurant_id", R.id).gte("created_at", today.toISOString())),
+    sb.from("ratings").select("*").eq("restaurant_id", R.id).order("created_at", { ascending: false }).limit(500),
+    sb.rpc("is_admin")
+  ]);
+  render(R, total, todayN, rr.data || [], adm.data === true);
+}
+
+function render(R, total, todayN, ratings, isAdmin) {
+  app.innerHTML = "";
+  const head = el("div", "card center");
+  if (R.logo_url) { const i = el("img", "logo"); i.src = R.logo_url; i.alt = ""; head.appendChild(i); }
+  head.appendChild(el("h1", "", R.name));
+  app.appendChild(head);
+
+  // trial banner
+  if (R.status === "inactive") {
+    app.appendChild(el("div", "banner bad", "Aapka account band hai. Activate karne ke liye admin se sampark karein."));
+  } else if (R.status === "trial") {
+    const days = Math.ceil((new Date(R.trial_ends_at) - Date.now()) / 86400000);
+    const left = R.scan_limit - total;
+    if (days <= 0 || left <= 0) {
+      app.appendChild(el("div", "banner bad", "Free trial khatam ho gaya. Customer page band hai. Activate karne ke liye admin se sampark karein."));
+    } else {
+      app.appendChild(el("div", "banner", "Free trial: " + days + " din aur " + left + " scan baaki."));
+    }
+  }
+
+  // link + QR
+  const link = new URL("../r/?id=" + R.slug, location.href).href;
+  const lk = el("div", "card");
+  lk.appendChild(el("h2", "", "Aapka customer link"));
+  const li = el("input"); li.value = link; li.readOnly = true;
+  lk.appendChild(li);
+  const cb = el("button", "btn alt", "Link copy karein");
+  cb.onclick = async () => {
+    try { await navigator.clipboard.writeText(link); } catch (e) { li.select(); document.execCommand("copy"); }
+    cb.textContent = "Copied ✓";
+    setTimeout(() => (cb.textContent = "Link copy karein"), 1500);
+  };
+  lk.appendChild(cb);
+  const qa = el("a", "btn", "QR code aur table card");
+  qa.href = "qr.html";
+  lk.appendChild(qa);
+  app.appendChild(lk);
+
+  // stats
+  const avg = ratings.length ? (ratings.reduce((s, r) => s + r.stars, 0) / ratings.length).toFixed(1) : "-";
+  const g = el("div", "grid");
+  [["Aaj ke scans", todayN], ["Kul scans", total], ["Average rating", avg], ["Kul ratings", ratings.length]].forEach(([k, v]) => {
+    const s = el("div", "stat");
+    s.appendChild(el("b", "", String(v)));
+    s.appendChild(el("span", "muted", k));
+    g.appendChild(s);
+  });
+  const sc = el("div", "card"); sc.appendChild(g);
+  app.appendChild(sc);
+
+  // low rating feedback
+  const low = ratings.filter(r => r.stars <= 3 && r.feedback);
+  const unread = low.filter(r => !r.is_read).length;
+  const lf = el("div", "card");
+  const h = el("h2", "", "Low rating feedback");
+  if (unread) h.appendChild(el("span", "badge", String(unread)));
+  lf.appendChild(h);
+  if (!low.length) lf.appendChild(el("p", "muted", "Abhi koi low rating feedback nahi aaya."));
+  if (unread) {
+    const ma = el("button", "btn small alt", "Sab padh liye");
+    ma.onclick = async () => {
+      await sb.from("ratings").update({ is_read: true }).eq("restaurant_id", R.id).eq("is_read", false);
+      init();
+    };
+    lf.appendChild(ma);
+  }
+  low.forEach(r => {
+    const f = el("div", "fb" + (r.is_read ? " read" : ""));
+    f.appendChild(el("b", "", "★".repeat(r.stars) + "  ·  " + fmt(r.created_at)));
+    f.appendChild(el("div", "", r.feedback));
+    if (r.tags && r.tags.length) f.appendChild(el("div", "muted", "Tags: " + r.tags.join(", ")));
+    if (r.phone) {
+      const p = el("a", "", "📞 " + r.phone);
+      p.href = "tel:" + r.phone;
+      f.appendChild(p);
+    }
+    lf.appendChild(f);
+  });
+  // unread ko upar dikhane ke liye order: pehle unread
+  app.appendChild(lf);
+
+  // star breakdown
+  const bd = el("div", "card");
+  bd.appendChild(el("h2", "", "Rating breakdown"));
+  for (let s = 5; s >= 1; s--) {
+    const n = ratings.filter(r => r.stars === s).length;
+    const row = el("div", "row");
+    row.appendChild(el("span", "", s + "★"));
+    const bar = el("div", "bar"); const i = el("i");
+    i.style.width = (ratings.length ? (n / ratings.length) * 100 : 0) + "%";
+    bar.appendChild(i);
+    row.appendChild(bar);
+    row.appendChild(el("span", "", String(n)));
+    bd.appendChild(row);
+  }
+  app.appendChild(bd);
+
+  // top tags
+  const tc = {};
+  ratings.forEach(r => (r.tags || []).forEach(t => (tc[t] = (tc[t] || 0) + 1)));
+  const top = Object.entries(tc).sort((a, b) => b[1] - a[1]).slice(0, 7);
+  const tg = el("div", "card");
+  tg.appendChild(el("h2", "", "Sabse zyada chune gaye tags"));
+  if (!top.length) tg.appendChild(el("p", "muted", "Abhi data nahi hai."));
+  const ch = el("div", "chips");
+  top.forEach(([t, n]) => ch.appendChild(el("span", "chip", t + " (" + n + ")")));
+  tg.appendChild(ch);
+  app.appendChild(tg);
+
+  // footer
+  const ft = el("div", "card");
+  if (isAdmin) {
+    const a = el("a", "btn alt", "Admin panel");
+    a.href = "../admin/index.html";
+    ft.appendChild(a);
+  }
+  const out = el("button", "btn alt", "Logout");
+  out.onclick = async () => { await sb.auth.signOut(); location.href = "../index.html"; };
+  ft.appendChild(out);
+  app.appendChild(ft);
+}
+init();
+</script>
+</body>
+</html>
