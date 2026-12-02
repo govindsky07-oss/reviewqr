@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Setup</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="card center">
+    <h1>Restaurant setup</h1>
+    <p class="muted">Bas ek baar bharna hai</p>
+  </div>
+  <div class="card">
+    <label>Restaurant ka naam</label>
+    <input id="name" placeholder="Jaise: Sharma Dhaba">
+    <label>Google review link</label>
+    <input id="glink" type="url" placeholder="https://g.page/r/...">
+    <p class="muted">Google Maps par apna restaurant kholo, Share dabao aur review mangne wala link copy karo.</p>
+    <label>Logo ka link (optional)</label>
+    <input id="logo" type="url" placeholder="https://...">
+    <button class="btn" id="save">Save karein</button>
+    <button class="btn alt" id="out">Logout</button>
+    <div id="msg"></div>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../js/config.js"></script>
+<script>
+const C = window.CONFIG;
+const sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
+const $ = id => document.getElementById(id);
+let UID = null;
+function say(t, ok) {
+  $("msg").innerHTML = "";
+  const d = document.createElement("div");
+  d.className = "msg " + (ok ? "ok" : "err");
+  d.textContent = t;
+  $("msg").appendChild(d);
+}
+async function init() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { location.href = "../index.html"; return; }
+  UID = session.user.id;
+  const { data } = await sb.from("restaurants").select("id").eq("owner_id", UID).maybeSingle();
+  if (data) location.href = "dashboard.html";
+}
+$("out").onclick = async () => { await sb.auth.signOut(); location.href = "../index.html"; };
+$("save").onclick = async () => {
+  const name = $("name").value.trim();
+  const glink = $("glink").value.trim();
+  const logo = $("logo").value.trim();
+  if (!name) return say("Restaurant ka naam daalein.");
+  if (!/^https?:\/\//i.test(glink)) return say("Google review link https:// se shuru hona chahiye.");
+  if (logo && !/^https?:\/\//i.test(logo)) return say("Logo ka link https:// se shuru hona chahiye.");
+  let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "rest";
+  slug += "-" + Math.random().toString(36).slice(2, 6);
+  $("save").disabled = true;
+  const { error } = await sb.from("restaurants").insert({
+    owner_id: UID, slug, name, google_link: glink, logo_url: logo || null
+  });
+  $("save").disabled = false;
+  if (error) return say("Save nahi hua: " + error.message);
+  location.href = "dashboard.html";
+};
+init();
+</script>
+</body>
+</html>
