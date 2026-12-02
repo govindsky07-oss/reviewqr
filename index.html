@@ -14,8 +14,8 @@
   </div>
   <div class="card">
     <h2 id="title">Login</h2>
-    <label>Email</label>
-    <input id="email" type="email" autocomplete="email">
+    <label>Phone number</label>
+    <input id="phone" type="tel" inputmode="numeric" maxlength="10" placeholder="10 anko ka mobile number" autocomplete="tel">
     <label>Password</label>
     <input id="pass" type="password" placeholder="Kam se kam 6 akshar">
     <button class="btn" id="go">Login</button>
@@ -37,6 +37,7 @@ function say(t, ok) {
   d.textContent = t;
   $("msg").appendChild(d);
 }
+function toEmail(p) { return p + "@reviewqr.app"; }
 async function route() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return;
@@ -51,14 +52,22 @@ $("swap").onclick = () => {
   $("msg").innerHTML = "";
 };
 $("go").onclick = async () => {
-  const email = $("email").value.trim(), password = $("pass").value;
-  if (!email || password.length < 6) return say("Email aur 6+ akshar ka password daalein.");
+  const phone = $("phone").value.replace(/\D/g, "").slice(-10);
+  const password = $("pass").value;
+  if (phone.length !== 10) return say("10 anko ka sahi phone number daalein.");
+  if (password.length < 6) return say("Password kam se kam 6 akshar ka rakhein.");
   $("go").disabled = true;
+  const email = toEmail(phone);
   const r = signup
     ? await sb.auth.signUp({ email, password })
     : await sb.auth.signInWithPassword({ email, password });
   $("go").disabled = false;
-  if (r.error) return say(r.error.message);
+  if (r.error) {
+    const m = r.error.message || "";
+    if (/invalid login/i.test(m)) return say("Number ya password galat hai.");
+    if (/already/i.test(m)) return say("Yeh number pehle se registered hai. Login karein.");
+    return say(m);
+  }
   if (!r.data.session) return say("Ab login karein.", true);
   route();
 };
